@@ -261,7 +261,10 @@ def save_cached_lyrics(meta, data):
 
 
 def relative_key(path):
-    return str(path.relative_to(MUSIC_ROOT))
+    try:
+        return str(path.relative_to(MUSIC_ROOT))
+    except ValueError:
+        return str(path)
 
 
 def lyrics_already_present(entry, mtime_ns):
@@ -636,7 +639,7 @@ def find_lyric_profanity(lyrics):
 def log_lyric_profanity(path, lyrics):
     terms = find_lyric_profanity(lyrics)
     if terms:
-        key = str(path.relative_to(MUSIC_ROOT))
+        key = relative_key(path)
         with _profanity_lock:
             _profanity_findings[key] = terms
         logger.warning(
@@ -954,6 +957,15 @@ def main():
         help=f"并发处理的歌曲数（默认：{DEFAULT_WORKERS}）"
     )
 
+    parser.add_argument(
+        "--extra-dir",
+        action="append",
+        dest="extra_dirs",
+        metavar="DIR",
+        default=[],
+        help="额外扫描的目录（可重复使用），文件同样进行音量规范化和歌词嵌入"
+    )
+
     args = parser.parse_args()
 
     if args.workers < 1:
@@ -968,6 +980,14 @@ def main():
 
         return
 
+    extra_dirs = []
+    for d in args.extra_dirs:
+        p = Path(d)
+        if not p.is_dir():
+            print(f"[WARN] 额外目录不存在，已跳过：{p}")
+        else:
+            extra_dirs.append(p)
+
     # 排除 lyrics 目录
     files = [
         p
@@ -978,6 +998,14 @@ def main():
             MUSIC_ROOT
         ).parts
     ]
+
+    for extra_dir in extra_dirs:
+        files += [
+            p
+            for p in extra_dir.rglob("*")
+            if p.is_file()
+            and p.suffix.lower() in SUPPORTED
+        ]
 
     scan_db = open_scan_db()
     scan_state = load_scan_state(scan_db)
@@ -1065,7 +1093,7 @@ def main():
 
             stats[result] += 1
             if result == "missing":
-                missing_files.append(str(path.relative_to(MUSIC_ROOT)))
+                missing_files.append(relative_key(path))
 
             try:
                 mtime_ns = path.stat().st_mtime_ns

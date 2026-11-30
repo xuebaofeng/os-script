@@ -1,6 +1,8 @@
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
 
 from utils import build_local_index, already_exists
 
@@ -13,6 +15,8 @@ DOWNLOAD_DIR   = r"C:\BaiduNetdiskDownload"
 ARCHIVE_FILE   = os.path.join(DOWNLOAD_DIR, "downloaded.txt")
 LOCAL_LIBRARY  = r"C:\shared\media\CloudMusic"
 
+SUPPORTED_EXTS = {".opus", ".mp3", ".m4a", ".flac", ".ogg"}
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -21,6 +25,36 @@ def sanitize_filename(name):
     for c in '<>:"/\\|?*':
         name = name.replace(c, "")
     return name
+
+
+def find_downloaded_file(download_dir, safe_name):
+    """Return the Path of the file yt-dlp wrote for safe_name, or None."""
+    base = Path(download_dir)
+    for ext in SUPPORTED_EXTS:
+        candidate = base / f"{safe_name}{ext}"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def post_process(path):
+    """Run loudness normalization then lyrics embedding on a single file."""
+    # Import here so the script works even without music_processor installed.
+    try:
+        from music_processor import normalize_audio, process_file
+    except ImportError:
+        print("[WARN] music_processor not found; skipping post-processing.")
+        return
+
+    print(f"  [NORM ] {path.name}")
+    try:
+        normalize_audio(path)
+    except Exception as exc:
+        print(f"  [NORM FAIL] {exc}")
+
+    print(f"  [LYRICS] {path.name}")
+    result = process_file(path, overwrite=False, normalize=False, check_lyrics=True)
+    print(f"  [LYRICS] {result}")
 
 # ---------------------------------------------------------------------------
 # Main
@@ -77,4 +111,11 @@ for song in songs:
     ]
 
     print(f"[DL] {song_base}")
-    subprocess.run(cmd)
+    result = subprocess.run(cmd)
+
+    if result.returncode == 0:
+        downloaded = find_downloaded_file(DOWNLOAD_DIR, safe_name)
+        if downloaded:
+            post_process(downloaded)
+        else:
+            print(f"  [WARN] Downloaded file not found for post-processing: {safe_name}")
