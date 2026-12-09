@@ -81,37 +81,48 @@ for song in songs:
     # Prefer clean/official versions; ytsearch5 gives the filter room to skip bad hits
     search_url = f"ytsearch5:{song_base} clean official audio"
 
-    cmd = [
+    base_cmd = [
         "yt-dlp",
         "--js-runtimes", "node",
-        "--extractor-args", "youtube:player_client=android",
+        "--extractor-args", "youtube:player_client=web_creator",
         "-x", "--audio-format", "opus", "--audio-quality", "0",
         "--no-overwrites",
         "--download-archive", ARCHIVE_FILE,
         "--embed-metadata",
         "--output", output_path,
-        "--playlist-items", "1",
-        "--match-filter",
-        (
-            "duration <= 600"
-            " & title !*= 'live'"
-            " & title !*= 'Live'"
-            " & title !*= 'concert'"
-            " & title !*= 'Concert'"
-            " & title !*= 'MTV'"
-            " & title !*= 'performance'"
-            " & title !*= 'Performance'"
-            " & title !*= 'acoustic'"
-            " & title !*= 'Acoustic'"
-            " & title !*= 'explicit'"
-            " & title !*= 'Explicit'"
-            " & title !*= '现场'"
-        ),
-        search_url,
+        "--playlist-items", "1-3",
     ]
+
+    match_filter = (
+        "duration <= 600"
+        " & title !*= 'live'"
+        " & title !*= 'Live'"
+        " & title !*= 'concert'"
+        " & title !*= 'Concert'"
+        " & title !*= 'MTV'"
+        " & title !*= 'performance'"
+        " & title !*= 'Performance'"
+        " & title !*= 'acoustic'"
+        " & title !*= 'Acoustic'"
+        " & title !*= 'explicit'"
+        " & title !*= 'Explicit'"
+        " & title !*= '现场'"
+    )
+
+    cmd = base_cmd + ["--match-filter", match_filter, search_url]
 
     print(f"[DL] {song_base}")
     result = subprocess.run(cmd)
+
+    # If nothing passed the filter (exit 101 or file still absent), retry without filter
+    if result.returncode != 0 or find_downloaded_file(DOWNLOAD_DIR, safe_name) is None:
+        already = find_downloaded_file(DOWNLOAD_DIR, safe_name)
+        if already is None:
+            print(f"  [RETRY] No match passed filter, retrying without restrictions...")
+            # Expand search pool to 10 and drop all title/duration filters
+            fallback_url = f"ytsearch10:{song_base} official audio"
+            cmd_fallback = base_cmd + [fallback_url]
+            result = subprocess.run(cmd_fallback)
 
     if result.returncode == 0:
         downloaded = find_downloaded_file(DOWNLOAD_DIR, safe_name)
